@@ -18,6 +18,34 @@ queried on every refresh without caching. Only AWS cost data retains its cache.
 
 ## Usage
 
+### Atuin server for PostgreSQL 13
+
+On Apple Silicon macOS, Nix cross-compiles the server to Linux ARM64 and
+assembles the image locally without a Linux builder or Docker daemon. On Linux,
+the image targets the builder's native architecture (ARM64 or AMD64). Docker is
+needed only to load or run the image:
+
+```bash
+image=$(nix build --no-link --print-out-paths .#atuin-server-pg13-image)
+docker load -i "$image"
+```
+
+The `atuin-server-pg13:4ca8b77` image builds Atuin from commit `4ca8b77` and
+lowers its PostgreSQL startup check from 14 to 13. It runs as a non-root user
+and listens on port 8888. Supply the database connection string via
+`ATUIN_DB_URI`. PostgreSQL 13 is outside upstream support. The current image
+was verified for migration and startup on CockroachDB v26.4.0.
+
+Set `ATUIN_DISABLE_PG_MIGRATION_LOCK=true` to skip SQLx advisory locking for
+PostgreSQL-protocol databases that lack `pg_advisory_lock()`. Migrations and
+checksum checks still run, and locking remains enabled by default. If disabling
+locking, start only one instance until migrations finish. This switch alone
+does not guarantee CockroachDB compatibility. The image omits the obsolete
+history-count trigger and function from migrations `20220419082412`,
+`20220421073605`, and `20230515221038`. The counter table is retained until the
+upstream migration that drops it. These edits change SQLx checksums: use a fresh
+database, not one that already applied the original migrations.
+
 ### Hjem file activation
 
 Build
