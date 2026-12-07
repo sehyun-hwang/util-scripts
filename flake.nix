@@ -6,11 +6,12 @@
     restish-src = { url = "github:rest-sh/restish/v2.3.0"; flake = false; };
     toolhive-src = { url = "github:stacklok/toolhive/v0.51.4"; flake = false; };
     remoteit-ssh-src = { url = "github:conor-f/remoteit-ssh"; flake = false; };
+    atuin-src = { url = "github:atuinsh/atuin/4ca8b77c8a526b8c294eb864a2b74c95c685c983"; flake = false; };
     vscode-nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     hjem.url = "github:feel-co/hjem/e5e30b4320a8cbcd6cdfc65f044763669a8f0363";
   };
 
-  outputs = { self, nixpkgs, vscode-nixpkgs, hjem, restish-src, toolhive-src, remoteit-ssh-src }:
+  outputs = { self, nixpkgs, vscode-nixpkgs, hjem, restish-src, toolhive-src, remoteit-ssh-src, atuin-src }:
     let
       systems = [ "aarch64-darwin" "aarch64-linux" "x86_64-linux" ];
       importPkgs = system: import nixpkgs {
@@ -39,6 +40,75 @@
           goPkgs = import vscode-nixpkgs {
             inherit system;
             config.allowUnfree = false;
+          };
+
+          atuinTargetPkgs = if pkgs.stdenv.hostPlatform.isDarwin
+            then goPkgs.pkgsCross.aarch64-multiplatform
+            else goPkgs;
+
+          atuinServer = atuinTargetPkgs.rustPlatform.buildRustPackage {
+            pname = "atuin-server-pg13";
+            version = "18.24.0";
+            src = atuin-src;
+            cargoLock.lockFile = "${atuin-src}/Cargo.lock";
+            cargoBuildFlags = [ "--package" "atuin-server" "--bin" "atuin-server" ];
+            nativeBuildInputs = [ atuinTargetPkgs.pkg-config ];
+            buildInputs = [ atuinTargetPkgs.openssl ];
+            preBuild = lib.optionalString pkgs.stdenv.hostPlatform.isDarwin ''
+              export NIX_LDFLAGS_arm64_apple_darwin="''${NIX_LDFLAGS_arm64_apple_darwin:-} -L${lib.getLib goPkgs.libiconv}/lib"
+            '';
+            postPatch = ''
+              # The final migration drops this unused counter; keep its table until then
+              # for the intervening ALTER TABLE, but omit the incompatible triggers.
+              migrations=crates/atuin-server/src/db/postgres/migrations
+              sed -i '/^create or replace function user_history_count()/,$d' \
+                "$migrations/20220419082412_add_count_trigger.sql"
+              for migration in 20220421073605_fix_count_trigger_delete 20230515221038_trigger-delete-only; do
+                printf 'SELECT 1;\n' > "$migrations/$migration.sql"
+              done
+              substituteInPlace crates/atuin-server/src/db/postgres/mod.rs \
+                --replace-fail 'const MIN_PG_VERSION: u32 = 14;' 'const MIN_PG_VERSION: u32 = 13;' \
+                --replace-fail 'db::migrate!(&pool, "src/db/postgres/migrations")' \
+                  'db::migrate!(&pool, "src/db/postgres/migrations", std::env::var("ATUIN_DISABLE_PG_MIGRATION_LOCK").as_deref() != Ok("true"))'
+              substituteInPlace crates/atuin-common/src/db/mod.rs \
+                --replace-fail '($pool:expr, $dir:literal) => {{' \
+                  '($pool:expr, $dir:literal) => { $crate::db::migrate!($pool, $dir, true) };
+                   ($pool:expr, $dir:literal, $locking:expr) => {{' \
+                --replace-fail '::sqlx::migrate!($dir).run(pool).await?;' \
+                  '::sqlx::migrate!($dir).set_locking($locking).run(pool).await?;'
+            '';
+            doCheck = false; # Upstream integration tests require external database services.
+            doInstallCheck = atuinTargetPkgs.stdenv.buildPlatform.canExecute atuinTargetPkgs.stdenv.hostPlatform;
+            installCheckPhase = ''
+              "$out/bin/atuin-server" --version
+              "$out/bin/atuin-server" start --help >/dev/null
+            '';
+          };
+
+          atuinServerImage = goPkgs.dockerTools.buildLayeredImage {
+            name = "atuin-server-pg13";
+            tag = "4ca8b77";
+            architecture = if atuinTargetPkgs.stdenv.hostPlatform.isAarch64 then "arm64" else "amd64";
+            contents = [ goPkgs.dockerTools.fakeNss ];
+            extraCommands = ''
+              mkdir -p config
+            '';
+            fakeRootCommands = ''
+              chown 65534:65534 config
+            '';
+            config = {
+              User = "65534:65534";
+              Entrypoint = [ "${lib.getExe' atuinServer "atuin-server"}" ];
+              Cmd = [ "start" ];
+              Env = [
+                "ATUIN_CONFIG_DIR=/config"
+                "ATUIN_HOST=0.0.0.0"
+                "ATUIN_PORT=8888"
+                "RUST_LOG=atuin_server=info"
+                "SSL_CERT_FILE=${goPkgs.cacert}/etc/ssl/certs/ca-bundle.crt"
+              ];
+              ExposedPorts."8888/tcp" = {};
+            };
           };
 
           npmGlobalManifest = builtins.fromJSON (builtins.readFile ./npm-global/package.json);
@@ -447,6 +517,9 @@
             hjem-manifest = manifest;
           } // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
             amphetamine-helper = amphetamineHelper.app;
+          } // lib.optionalAttrs (pkgs.stdenv.hostPlatform.isLinux || pkgs.stdenv.hostPlatform.isDarwin) {
+            atuin-server-pg13 = atuinServer;
+            atuin-server-pg13-image = atuinServerImage;
           } // {
             inherit (pkgs) awscli2;
           };
