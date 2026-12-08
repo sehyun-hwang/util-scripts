@@ -2,7 +2,7 @@
 
 > Personal development environment managed with Nix and [Hjem](https://github.com/feel-co/hjem).
 
-Nixpkgs tracks `nixos-26.05`. Restish 2.3.0, ToolHive 0.51.4 (with the
+Nixpkgs tracks `nixos-26.11`. Restish 2.3.0, ToolHive 0.51.4 (with the
 explicit-OAuth patch), and remoteit-ssh 0.3.1 use non-flake source inputs pinned
 in `flake.lock`. Restish and remoteit-ssh were already at their latest upstream
 release/revision when checked. The source-built VS Code CLI follows the commit
@@ -100,7 +100,11 @@ thv-patched skill install committing-with-commitlint
 ### Copilot Atuin and Figxit compatibility
 
 The managed Atuin configuration enables output capture (including its PTY proxy
-and daemon dependencies) and agent thread capture. Restart the daemon and open a
+and daemon dependencies) and agent thread capture. On macOS, Hjem sets the sync
+address to `http://atuin.orb.local:8888` and disables client daemon autostart;
+`brew services start atuin` manages the daemon at login. On Linux, daemon
+autostart is enabled and fish discovers the published container port before
+initializing Atuin. Restart the daemon and open a
 new shell after activation. Past agent threads can be imported separately with
 `atuin threads import`.
 
