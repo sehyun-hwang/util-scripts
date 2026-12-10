@@ -2,7 +2,7 @@
   description = "Standalone packages and Hjem configuration for util-scripts";
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     restish-src = { url = "github:rest-sh/restish/v2.3.0"; flake = false; };
     toolhive-src = { url = "github:stacklok/toolhive/v0.51.4"; flake = false; };
     remoteit-ssh-src = { url = "github:conor-f/remoteit-ssh"; flake = false; };
@@ -393,6 +393,13 @@
             python ${./shell/merge-starship.py} no-nerd-font.toml no-runtime-versions.toml ${./shell/starship.toml} "$out"
           '';
 
+          atuinConfig = (pkgs.formats.toml {}).generate "atuin.toml" (lib.recursiveUpdate
+            (builtins.fromTOML (builtins.readFile ./shell/atuin.toml))
+            ({ daemon.autostart = pkgs.stdenv.hostPlatform.isLinux; }
+              // lib.optionalAttrs pkgs.stdenv.hostPlatform.isDarwin {
+                sync_address = "http://atuin.orb.local:8888";
+              }));
+
           gitConfig = pkgs.writeText "util-scripts-git-config" (
             builtins.replaceStrings [ "%s" ] [ (lib.getExe pkgs.gh) ]
               (builtins.readFile ./shell/gitconfig)
@@ -434,7 +441,7 @@
             ".config/fish/conf.d/util-scripts.fish" = { source = ./shell/config.fish; permissions = "0644"; };
             ".config/git/ignore" = { source = ./shell/gitignore; permissions = "0644"; };
             ".config/git/config" = { source = gitConfig; permissions = "0644"; };
-            ".config/atuin/config.toml" = { source = ./shell/atuin.toml; permissions = "0644"; };
+            ".config/atuin/config.toml" = { source = atuinConfig; permissions = "0644"; };
             ".config/starship.toml" = { source = starshipConfig; permissions = "0644"; };
             ".local/bin/code" = { source = "${vscodeCli}/bin/code"; permissions = "0755"; };
             ".local/bin/remoteit-ssh" = { source = "${remoteitSsh}/bin/remoteit-ssh"; permissions = "0755"; };

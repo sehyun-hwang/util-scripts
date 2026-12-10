@@ -45,9 +45,7 @@ end
 
 command -q starship; and starship init fish | source
 
-if test (uname) = Darwin
-    export ATUIN_SYNC_ADDRESS=http://atuin.orb.local:8888
-else
+if test (uname) != Darwin
     set DOCKER_PS_ATUIN_PORT $(docker ps -f name=atuin --format '{{.Ports}}')
     if test -z $DOCKER_PS_ATUIN_PORT
         echo Atuin sync server is not running
