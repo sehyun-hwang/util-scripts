@@ -1,5 +1,22 @@
 {
   "nodes": {
+    "atuin-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1792105322,
+        "narHash": "sha256-ACNn7i856ZyuOs8m9o1pjQu17TPJW0x3SZsSSHz8cuM=",
+        "owner": "atuinsh",
+        "repo": "atuin",
+        "rev": "4ca8b77c8a526b8c294eb864a2b74c95c685c983",
+        "type": "github"
+      },
+      "original": {
+        "owner": "atuinsh",
+        "repo": "atuin",
+        "rev": "4ca8b77c8a526b8c294eb864a2b74c95c685c983",
+        "type": "github"
+      }
+    },
     "hjem": {
       "inputs": {
         "nixpkgs": "nixpkgs"
@@ -83,6 +100,7 @@
     },
     "root": {
       "inputs": {
+        "atuin-src": "atuin-src",
         "hjem": "hjem",
         "nixpkgs": "nixpkgs_2",
         "remoteit-ssh-src": "remoteit-ssh-src",
